@@ -85,6 +85,10 @@ label.check{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointe
       <input id="myNick" placeholder="你的昵称（收到私信、生成留言链接都用它）" maxlength="20">
       <button class="btn ghost" id="btnSaveNick">保存昵称</button>
     </div>
+    <div class="identity">
+      <input id="recoverId" placeholder="换设备或清缓存后，输入你的圣诞 ID 恢复身份" maxlength="20">
+      <button class="btn ghost" id="btnRecover">恢复身份</button>
+    </div>
   </header>
 
   <nav class="tabs">
@@ -190,6 +194,13 @@ function myAddress(){
   if(!a){ a=genAddress(); localStorage.setItem("xmas_address",a); }
   return a;
 }
+function setIdentity(uid, address, nick){
+  if(uid) localStorage.setItem("xmas_uid", clean(uid,80));
+  if(address) localStorage.setItem("xmas_address", clean(address,20).toUpperCase());
+  if(nick) setNick(nick);
+  refreshNick();
+  $("myAddress").textContent="我的 ID："+myAddress();
+}
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("on"); setTimeout(()=>t.classList.remove("on"),1800); }
 function fmt(t){ try{ return new Date(t).toLocaleString(); }catch(e){ return ""; } }
 
@@ -238,6 +249,15 @@ document.querySelectorAll(".tab[data-tab]").forEach(b=>b.onclick=()=>switchTab(b
 
 $("btnSaveNick").onclick=async()=>{
   setNick($("myNick").value); await saveProfile(myNick()); toast("昵称已保存"); refreshNick();
+};
+$("btnRecover").onclick=async()=>{
+  const addr=clean($("recoverId").value,20).toUpperCase();
+  if(!addr){ toast("先输入你的圣诞 ID"); return; }
+  const rows=await api("/rest/v1/xmas_profiles?select=uid,nick,address_id&address_id=eq."+encodeURIComponent(addr)+"&limit=1").catch(()=>[]);
+  if(!rows || !rows[0]){ toast("这个 ID 还没有档案"); return; }
+  setIdentity(rows[0].uid, rows[0].address_id, rows[0].nick || myNick());
+  await saveProfile(myNick()).catch(()=>{});
+  switchTab("inbox"); toast("身份已恢复，私信在信箱里");
 };
 async function saveProfile(nick){
   const body={p_uid:myUid(),p_address:myAddress(),p_nick:nick||null};
@@ -311,7 +331,7 @@ $("btnSend").onclick=async()=>{
   try{
     await saveProfile(sender).catch(()=>{});
     await api("/rest/v1/xmas_messages",{ method:"POST", headers:{Prefer:"return=minimal"}, body:JSON.stringify([{
-      sender_id:myUid(), sender:anon?"匿名":sender, recipient:recipientName, recipient_id:recipientId||null, anonymous:anon,
+      sender_id:myUid(), sender_address:myAddress(), sender:anon?"匿名":sender, recipient:recipientName, recipient_id:recipientId||null, recipient_address:recipientAddress||null, anonymous:anon,
       text, image:state.image, public:!recipientAddress, likes:0, liked_by:[], read_by:[]
     }])});
     if(recipientAddress){ toast("私密留言已送到 " + recipientName); } else { toast("已发到公共留言板"); }
@@ -378,23 +398,29 @@ $("tabSent").onclick=()=>{ state.inbox="sent"; $("tabSent").classList.add("on");
 async function loadInbox(){
   const box=$("inboxList"); box.innerHTML='<div class="empty">读取中…</div>';
   try{
+    const uid=myUid(), addr=myAddress();
+    const recvOr=`(recipient_id.eq.${encodeURIComponent(uid)},recipient_address.eq.${encodeURIComponent(addr)})`;
+    const sentOr=`(sender_id.eq.${encodeURIComponent(uid)},sender_address.eq.${encodeURIComponent(addr)})`;
     const [recv,sent]=await Promise.all([
-      api(`/rest/v1/xmas_messages?select=*&recipient_id=eq.${encodeURIComponent(myUid())}&order=created_at.desc`),
-      api(`/rest/v1/xmas_messages?select=*&sender_id=eq.${encodeURIComponent(myUid())}&order=created_at.desc`)
+      api(`/rest/v1/xmas_messages?select=*&or=${recvOr}&order=created_at.desc`),
+      api(`/rest/v1/xmas_messages?select=*&or=${sentOr}&order=created_at.desc`)
     ]);
-    const received=(recv||[]).filter(r=>r.sender_id!==myUid());
+    const received=(recv||[]).filter(r=>r.sender_id!==uid && r.sender_address!==addr);
     state.inboxRows = state.inbox==="recv" ? received : (sent||[]);
     renderInbox();
   }catch(e){ box.innerHTML='<div class="card empty">读取失败：'+esc(e.message)+'</div>'; }
 }
+function readMarkers(row){
+  if(state.inbox==="sent") return [row.recipient_id,row.recipient_address].filter(Boolean);
+  return [myUid(),myAddress()];
+}
 function isUnread(row){
   const arr=Array.isArray(row.read_by)?row.read_by:[];
-  const marker=state.inbox==="sent" ? (row.recipient_id||row.recipient) : myUid();
-  return !arr.includes(marker);
+  return !readMarkers(row).some(marker=>arr.includes(marker));
 }
 async function openPrivate(row){
   if(state.inbox==="recv" && isUnread(row)){
-    const arr=[...new Set([...(Array.isArray(row.read_by)?row.read_by:[]),myUid()])];
+    const arr=[...new Set([...(Array.isArray(row.read_by)?row.read_by:[]),myUid(),myAddress()])];
     row.read_by=arr;
     await api("/rest/v1/xmas_messages?id=eq."+encodeURIComponent(row.id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({read_by:arr})}).catch(()=>{});
   }
