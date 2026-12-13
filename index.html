@@ -175,7 +175,7 @@ label.check{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointe
 const SUPA_URL = "https://rsmkzjhfepexnsbdrdaw.supabase.co";
 const SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJzbWt6amhmZXBleG5zYmRyZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NDk4MDgsImV4cCI6MjExMjEyNTgwOH0.GP6-Trog_d_969izEBSROBF-mUTf1vG6Wx9PY559OEQ";
 const PLACEHOLDER = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='400' height='240'><rect width='100%' height='100%' fill='#f6ece7'/><circle cx='70' cy='50' r='4' fill='#d9b45b'/><circle cx='330' cy='70' r='3' fill='#d9b45b'/><path d='M200 150 235 190h-70l35-40z' fill='#6f8f71'/><text x='200' y='110' text-anchor='middle' fill='#8b3a3a' font-size='24'>圣诞夜留言</text></svg>`);
-const state = { tab: "write", inbox: "recv", image: "", publicRows: [], offset: 0, inboxRows: [], music: false, audio: null, notes: [] };
+const state = { tab: "write", inbox: "recv", image: "", publicRows: [], offset: 0, inboxRows: [], collapsed: {}, music: false, audio: null, notes: [] };
 
 function $(id){ return document.getElementById(id); }
 function clean(v, n){ return String(v == null ? "" : v).trim().slice(0, n || 2000); }
@@ -426,16 +426,23 @@ async function openPrivate(row){
   }
   renderInbox();
 }
+function toggleRow(row){ state.collapsed[row.id] = !state.collapsed[row.id]; renderInbox(); }
 function renderInbox(){
   const box=$("inboxList"); box.innerHTML="";
   if(!state.inboxRows.length){ box.innerHTML='<div class="card empty">暂时没有留言</div>'; return; }
   state.inboxRows.forEach(row=>{
-    const expanded=state.inbox==="sent" || !isUnread(row) || (row.sender_id===myUid());
+    const baseExpanded=state.inbox==="sent" || !isUnread(row) || (row.sender_id===myUid());
+    const expanded=baseExpanded && !state.collapsed[row.id];
     const card=msgCard(row,{expanded});
+    card.onclick=()=>{ if(state.inbox==="recv" && isUnread(row)) openPrivate(row); else toggleRow(row); };
     if(state.inbox==="recv" && isUnread(row)){
       const dot=document.createElement("span"); dot.className="dot"; card.querySelector(".msgHead").appendChild(dot);
-      card.style.cursor="pointer"; card.onclick=()=>openPrivate(row);
+      card.style.cursor="pointer";
     }
+    const toggle=document.createElement("button");
+    toggle.className="btn ghost"; toggle.textContent=expanded?"收起":"展开";
+    toggle.onclick=e=>{ e.stopPropagation(); toggleRow(row); };
+    card.querySelector(".msgFoot").prepend(toggle);
     if(state.inbox==="sent"){
       const st=document.createElement("span"); st.className="muted"; st.textContent=isUnread(row)?"对方还没查看":"对方已查看";
       card.querySelector(".msgFoot").prepend(st);
