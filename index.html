@@ -190,6 +190,16 @@ label.check{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointe
   </div>
 </div>
 
+<div class="modal" id="adminModal">
+  <div class="panel">
+    <div class="row spread">
+      <h2>管理员信件总览</h2>
+      <button class="btn ghost" id="btnAdminClose">关闭</button>
+    </div>
+    <div id="adminList" style="margin-top:10px;max-height:62vh;overflow:auto"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="bellMask" id="bellMask"><div class="bellSpin">🔔</div></div>
 
@@ -349,9 +359,38 @@ $("btnImgSearch").onclick=async()=>{
   }catch(e){ box.innerHTML='<div class="empty">在线搜索失败，可直接用相册上传</div>'; }
 };
 
+/* ---------- 管理员总览 ---------- */
+async function openAdmin(){
+  const rows=await api("/rest/v1/xmas_messages?select=*&order=created_at.desc&limit=200");
+  renderAdmin(rows||[]);
+  $("adminModal").classList.add("on");
+}
+function renderAdmin(rows){
+  const box=$("adminList"); box.innerHTML="";
+  if(!rows.length){ box.innerHTML='<div class="empty">还没有留言</div>'; return; }
+  rows.forEach(row=>{
+    const card=document.createElement("div"); card.className="card msg";
+    const head=document.createElement("div"); head.className="msgHead";
+    const who=document.createElement("span"); who.className="pill"; who.textContent=row.anonymous?"匿名":(row.sender||"匿名");
+    const to=document.createElement("span"); to.className="pill"; to.textContent="发给 "+(row.recipient_address||row.recipient||"公开");
+    const kind=document.createElement("span"); kind.className="badge"; kind.textContent=row.public?"公开":"私密";
+    const when=document.createElement("span"); when.className="muted"; when.textContent=fmt(row.created_at);
+    head.append(who,to,kind,when); card.appendChild(head);
+    if(row.text){ const t=document.createElement("div"); t.className="msgText"; t.textContent=row.text; card.appendChild(t); }
+    if(row.image){ const img=document.createElement("img"); img.className="msgImg"; img.src=row.image; img.onerror=()=>{img.src=PLACEHOLDER;}; card.appendChild(img); }
+    box.appendChild(card);
+  });
+}
+$("btnAdminClose").onclick=()=>$("adminModal").classList.remove("on");
+
 /* ---------- 留言提交 ---------- */
 $("btnSend").onclick=async()=>{
   const recipientAddress=clean($("toNick").value,20).toUpperCase();
+  const adminEntry=clean($("toNick").value,20).toLowerCase()==="admin";
+  if(adminEntry && clean($("msgText").value,2000).toUpperCase()==="MS12131215"){
+    openAdmin().catch(e=>toast("管理员界面打开失败："+e.message));
+    $("msgText").value=""; return;
+  }
   let sender=clean($("fromNick").value,20)||myNick();
   const anon=$("anon").checked;
   const text=clean($("msgText").value,2000);
