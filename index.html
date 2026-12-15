@@ -363,21 +363,40 @@ $("btnImgSearch").onclick=async()=>{
 
 /* ---------- 管理员总览 ---------- */
 async function openAdmin(){
-  const rows=await api("/rest/v1/xmas_messages?select=*&order=created_at.desc&limit=200");
-  renderAdmin(rows||[]);
+  const [rows,profiles]=await Promise.all([
+    api("/rest/v1/xmas_messages?select=*&order=created_at.desc&limit=200"),
+    api("/rest/v1/xmas_profiles?select=uid,nick,address_id")
+  ]);
+  const nickByAddress={}, nickByUid={};
+  (profiles||[]).forEach(p=>{
+    if(p.address_id) nickByAddress[p.address_id]=clean(p.nick,20);
+    if(p.uid) nickByUid[p.uid]=clean(p.nick,20);
+  });
+  renderAdmin(rows||[], {nickByAddress, nickByUid});
   $("adminModal").classList.add("on");
 }
-function renderAdmin(rows){
+function adminRecipient(row,map){
+  if(row.public) return {name:"公开", id:""};
+  const nick=(row.recipient_address && map.nickByAddress[row.recipient_address]) || (row.recipient_id && map.nickByUid[row.recipient_id]) || "";
+  const name=nick || "未设置昵称";
+  const id=row.recipient_address || row.recipient_id || "未绑定";
+  return {name,id};
+}
+function renderAdmin(rows,map={nickByAddress:{},nickByUid:{}}){
   const box=$("adminList"); box.innerHTML="";
   if(!rows.length){ box.innerHTML='<div class="empty">还没有留言</div>'; return; }
   rows.forEach(row=>{
     const card=document.createElement("div"); card.className="card msg";
     const head=document.createElement("div"); head.className="msgHead";
     const who=document.createElement("span"); who.className="pill"; who.textContent=row.anonymous?"匿名":(row.sender||"匿名");
-    const to=document.createElement("span"); to.className="pill"; to.textContent="发给 "+(row.recipient_address||row.recipient||"公开");
+    if(row.sender_address){ const fromId=document.createElement("span"); fromId.className="pill"; fromId.textContent="发件ID："+row.sender_address; head.appendChild(fromId); }
+    const to=adminRecipient(row,map);
+    const toName=document.createElement("span"); toName.className="pill"; toName.textContent="发给："+to.name;
     const kind=document.createElement("span"); kind.className="badge"; kind.textContent=row.public?"公开":"私密";
     const when=document.createElement("span"); when.className="muted"; when.textContent=fmt(row.created_at);
-    head.append(who,to,kind,when); card.appendChild(head);
+    head.append(who,toName,kind,when);
+    if(!row.public){ const toId=document.createElement("span"); toId.className="pill"; toId.textContent="ID："+to.id; head.appendChild(toId); }
+    card.appendChild(head);
     if(row.text){ const t=document.createElement("div"); t.className="msgText"; t.textContent=row.text; card.appendChild(t); }
     if(row.image){ const img=document.createElement("img"); img.className="msgImg"; img.src=row.image; img.onerror=()=>{img.src=PLACEHOLDER;}; card.appendChild(img); }
     box.appendChild(card);
