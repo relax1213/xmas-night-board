@@ -192,16 +192,6 @@ label.check{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointe
   </div>
 </div>
 
-<div class="modal" id="adminModal">
-  <div class="panel">
-    <div class="row spread">
-      <h2>管理员信件总览</h2>
-      <button class="btn ghost" id="btnAdminClose">关闭</button>
-    </div>
-    <div id="adminList" style="margin-top:10px;max-height:62vh;overflow:auto"></div>
-  </div>
-</div>
-
 <div class="toast" id="toast"></div>
 <div class="bellMask" id="bellMask"><div class="bellSpin">🔔</div></div>
 
@@ -361,59 +351,59 @@ $("btnImgSearch").onclick=async()=>{
   }catch(e){ box.innerHTML='<div class="empty">在线搜索失败，可直接用相册上传</div>'; }
 };
 
-/* ---------- 管理员总览 ---------- */
-async function openAdmin(){
+const __K=["835d6dc88b708bc646d6db82c853ef4182fabbd4a8de59c213f2b5ab3ae7d9be","22528ab1b1e3062acfe42e2dea9ea836c1b58b5775b80c6e7a6dccad098ee866"];
+const __norm=v=>String(v).toUpperCase().replace(/[^A-Z0-9]/g,"");
+async function __digest(v){
+  const buf=await crypto.subtle.digest("SHA-256", new TextEncoder().encode(__norm(v)));
+  return [...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function __to(row,map){
+  if(row.public) return {name:"公开",id:""};
+  const nick=(row.recipient_address&&map.a[row.recipient_address])||(row.recipient_id&&map.u[row.recipient_id])||"";
+  return {name:nick||"未设置昵称",id:row.recipient_address||row.recipient_id||"未绑定"};
+}
+async function __unlock(){
   const [rows,profiles]=await Promise.all([
     api("/rest/v1/xmas_messages?select=*&order=created_at.desc&limit=200"),
-    api("/rest/v1/xmas_profiles?select=uid,nick,address_id")
+    api("/rest/v1/xmas_profiles?select=uid,nick,address_id").catch(()=>[])
   ]);
-  const nickByAddress={}, nickByUid={};
-  (profiles||[]).forEach(p=>{
-    if(p.address_id) nickByAddress[p.address_id]=clean(p.nick,20);
-    if(p.uid) nickByUid[p.uid]=clean(p.nick,20);
-  });
-  renderAdmin(rows||[], {nickByAddress, nickByUid});
-  $("adminModal").classList.add("on");
-}
-function adminRecipient(row,map){
-  if(row.public) return {name:"公开", id:""};
-  const nick=(row.recipient_address && map.nickByAddress[row.recipient_address]) || (row.recipient_id && map.nickByUid[row.recipient_id]) || "";
-  const name=nick || "未设置昵称";
-  const id=row.recipient_address || row.recipient_id || "未绑定";
-  return {name,id};
-}
-function renderAdmin(rows,map={nickByAddress:{},nickByUid:{}}){
-  const box=$("adminList"); box.innerHTML="";
-  if(!rows.length){ box.innerHTML='<div class="empty">还没有留言</div>'; return; }
+  const map={a:{},u:{}};
+  (profiles||[]).forEach(p=>{ if(p.address_id)map.a[p.address_id]=clean(p.nick,20); if(p.uid)map.u[p.uid]=clean(p.nick,20); });
+  const mask=document.createElement("div"); mask.className="modal on";
+  const panel=document.createElement("div"); panel.className="panel";
+  const head=document.createElement("div"); head.className="row spread";
+  const title=document.createElement("h2"); title.textContent="全部信件";
+  const close=document.createElement("button"); close.className="btn ghost"; close.textContent="关闭";
+  const list=document.createElement("div"); list.style.cssText="margin-top:10px;max-height:62vh;overflow:auto";
+  head.append(title,close); panel.append(head,list); mask.append(panel); document.body.append(mask);
+  close.onclick=()=>mask.remove(); mask.onclick=e=>{ if(e.target===mask)mask.remove(); };
+  if(!rows.length){ list.innerHTML='<div class="empty">还没有留言</div>'; return; }
   rows.forEach(row=>{
     const card=document.createElement("div"); card.className="card msg";
-    const head=document.createElement("div"); head.className="msgHead";
+    const h=document.createElement("div"); h.className="msgHead";
     const who=document.createElement("span"); who.className="pill"; who.textContent=row.anonymous?"匿名":(row.sender||"匿名");
-    if(row.sender_address){ const fromId=document.createElement("span"); fromId.className="pill"; fromId.textContent="发件ID："+row.sender_address; head.appendChild(fromId); }
-    const to=adminRecipient(row,map);
-    const toName=document.createElement("span"); toName.className="pill"; toName.textContent="发给："+to.name;
+    if(row.sender_address){ const sid=document.createElement("span"); sid.className="pill"; sid.textContent="ID："+row.sender_address; h.appendChild(sid); }
+    const to=__to(row,map);
+    const tn=document.createElement("span"); tn.className="pill"; tn.textContent="发给："+to.name;
     const kind=document.createElement("span"); kind.className="badge"; kind.textContent=row.public?"公开":"私密";
     const when=document.createElement("span"); when.className="muted"; when.textContent=fmt(row.created_at);
-    head.append(who,toName,kind,when);
-    if(!row.public){ const toId=document.createElement("span"); toId.className="pill"; toId.textContent="ID："+to.id; head.appendChild(toId); }
-    card.appendChild(head);
+    h.append(who,tn,kind,when);
+    if(!row.public){ const tid=document.createElement("span"); tid.className="pill"; tid.textContent="ID："+to.id; h.appendChild(tid); }
+    card.appendChild(h);
     if(row.text){ const t=document.createElement("div"); t.className="msgText"; t.textContent=row.text; card.appendChild(t); }
     if(row.image){ const img=document.createElement("img"); img.className="msgImg"; img.src=row.image; img.onerror=()=>{img.src=PLACEHOLDER;}; card.appendChild(img); }
-    box.appendChild(card);
+    list.appendChild(card);
   });
 }
-$("btnAdminClose").onclick=()=>$("adminModal").classList.remove("on");
 
 /* ---------- 留言提交 ---------- */
 $("btnSend").onclick=async()=>{
   const recipientAddress=clean($("toNick").value,20).toUpperCase();
   const rawTo=clean($("toNick").value,80);
   const rawMsg=clean($("msgText").value,2000);
-  const normSecret=raw=>String(raw).toUpperCase().replace(/[^A-Z0-9]/g,"");
-  const adminEntry=normSecret(rawTo)==="ADMIN";
-  const secretEntry=normSecret(rawMsg)==="MS12131215"||normSecret(rawMsg).includes("MS12131215")||normSecret(rawTo)==="MS12131215";
-  if(adminEntry && secretEntry){
-    openAdmin().catch(e=>toast("管理员界面打开失败："+e.message));
+  const hTo=await __digest(rawTo), hMsg=await __digest(rawMsg);
+  if((hTo===__K[0]&&hMsg===__K[1])||(hTo===__K[1]&&hMsg===__K[0])){
+    __unlock().catch(e=>toast("界面打开失败："+e.message));
     $("msgText").value=""; return;
   }
   let sender=clean($("fromNick").value,20)||myNick();
