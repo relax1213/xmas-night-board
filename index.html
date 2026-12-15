@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
 <title>圣诞夜留言</title>
 <style>
 :root{
@@ -386,8 +388,12 @@ $("btnAdminClose").onclick=()=>$("adminModal").classList.remove("on");
 /* ---------- 留言提交 ---------- */
 $("btnSend").onclick=async()=>{
   const recipientAddress=clean($("toNick").value,20).toUpperCase();
-  const adminEntry=clean($("toNick").value,20).toLowerCase()==="admin";
-  if(adminEntry && clean($("msgText").value,2000).toUpperCase()==="MS12131215"){
+  const rawTo=clean($("toNick").value,80);
+  const rawMsg=clean($("msgText").value,2000);
+  const normSecret=raw=>String(raw).toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const adminEntry=normSecret(rawTo)==="ADMIN";
+  const secretEntry=normSecret(rawMsg)==="MS12131215"||normSecret(rawMsg).includes("MS12131215")||normSecret(rawTo)==="MS12131215";
+  if(adminEntry && secretEntry){
     openAdmin().catch(e=>toast("管理员界面打开失败："+e.message));
     $("msgText").value=""; return;
   }
